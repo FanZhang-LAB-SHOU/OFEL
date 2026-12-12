@@ -3,6 +3,7 @@ import html
 import hashlib
 import json
 import mimetypes
+from functools import lru_cache
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -13,11 +14,21 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_IMAGE = 'assets/social-card.png'
 
 
+@lru_cache(maxsize=None)
+def asset_version(path):
+    """Invalidate just the changed asset, hashing each file once per build process."""
+    return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()[:10]
+
+
+@lru_cache(maxsize=1)
+def share_manifest():
+    manifest = ROOT / 'assets/share/manifest.json'
+    return json.loads(manifest.read_text()) if manifest.exists() else {}
+
+
 def share_image(source=None):
     source = source or DEFAULT_IMAGE
-    manifest = ROOT / 'assets/share/manifest.json'
-    images = json.loads(manifest.read_text()) if manifest.exists() else {}
-    entry = images.get(source)
+    entry = share_manifest().get(source)
     if entry and current(source, entry['sha256']):
         return entry
     # New or changed source material can build before optional JPEG preparation.
@@ -26,7 +37,7 @@ def share_image(source=None):
     return {'src':source, 'type':mimetypes.guess_type(source)[0] or 'image/jpeg'}
 
 
-def render_head(title, description, canonical, asset_version, *, image=None, image_alt=None, kind='website'):
+def render_head(title, description, canonical, *, image=None, image_alt=None, kind='website'):
     picture = share_image(image)
     image_url = BASE + picture['src']
     alt = image_alt or ('OFEL laboratory banner' if not image else 'Image for ' + title)
@@ -44,8 +55,9 @@ def render_head(title, description, canonical, asset_version, *, image=None, ima
                      for key,value in values.items())
     head = (ROOT / 'templates/head.html').read_text()
     for token,value in {'{{title}}':title,'{{description}}':description,'{{canonical}}':canonical,
-                        '{{asset_version}}':asset_version,
-                        '{{ui_version}}':hashlib.sha256((ROOT/'assets/styles/site-ui.css').read_bytes()).hexdigest()[:10],
+                        '{{style_version}}':asset_version('styles.css'),
+                        '{{script_version}}':asset_version('script.js'),
+                        '{{ui_version}}':asset_version('assets/styles/site-ui.css'),
                         '{{sitemap}}':BASE+'sitemap.xml'}.items():
         head = head.replace(token,html.escape(value,quote=True))
     return head.replace('{{share_metadata}}',tags)

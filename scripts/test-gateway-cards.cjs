@@ -3,6 +3,17 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+// The second group becomes visible near the end of the animation. Its links
+// must accept pointer clicks without adding duplicate keyboard tab stops.
+const homepage = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+const groups = [...homepage.matchAll(/<div class="reel-group([^"]*)"([^>]*)>(.+)<\/div>/g)];
+assert.equal(groups.length, 2);
+assert.match(groups[1][2], /aria-hidden="true"/);
+assert.doesNotMatch(groups[1][2], /\binert\b/);
+const links = groups.map(group => [...group[3].matchAll(/<a class="reel-card" href="([^"]+)"([^>]*)>/g)]);
+assert.ok(links[0].length);
+assert.deepEqual(links[0].map(link => link[1]), links[1].map(link => link[1]));
+for (const link of links[1]) assert.match(link[2], /tabindex="-1"/);
 const code = fs.readFileSync(path.join(__dirname, '../script.js'), 'utf8')
   .match(/function initGatewayCards\(\) \{[\s\S]*?\n\}\ninitGatewayCards\(\);/)[0];
 function element() {

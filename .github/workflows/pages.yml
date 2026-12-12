@@ -33,8 +33,10 @@ jobs:
           node scripts/test-mobile-navigation.cjs
           node scripts/test-team-space.cjs
           node scripts/test-profile-gallery.cjs
-      - name: Check page links and assets
-        run: python3 scripts/check-site.py
+      - name: Check page links and stage the public website
+        run: |
+          python3 scripts/check-site.py --stage _site
+          python3 scripts/check-site.py _site
       - name: Check sitemap and sharing metadata
         run: python3 scripts/check-sharing.py
       - name: Check News categories and research links
@@ -47,6 +49,7 @@ jobs:
           node scripts/test-publication-tools.cjs
       - name: Check More statistics and world clocks
         run: |
+          python3 scripts/test-snapshot-busuanzi.py
           node scripts/test-more.cjs
           node scripts/test-more-ui.cjs
           node demos/world-weather/test-model.cjs
@@ -55,7 +58,7 @@ jobs:
         if: github.repository == 'FanZhang-LAB-SHOU/OFEL'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
 
   deploy:
     # Forks validate the site without requiring their own Pages configuration.

@@ -12,6 +12,17 @@ function functionSource(name) {
 const scope = {};
 vm.runInNewContext(functionSource('facultyPortraitGeometry'), scope);
 vm.runInNewContext(functionSource('phoneFacultyBubbleGeometry'), scope);
+// Selecting a topic immediately after loading must not be interrupted by a delayed greeting.
+const greeting = fs.readFileSync(path.join(__dirname, '../members/fan-zhang/index.html'), 'utf8')
+  .match(/data-fz-bubble>([^<]+)/)[1];
+const bubble = {textContent: greeting}, timers = [];
+const speech = source.slice(source.indexOf('const bubble = hero.querySelector'), source.indexOf('// Cards are built from'));
+vm.runInNewContext(speech + "\nsay(REPLY.publications);", {
+  hero: {clientWidth: 1280, querySelector: () => bubble},
+  layout() {}, matchMedia: () => ({matches: false}), setTimeout(fn) { timers.push(fn); }
+});
+while (timers.length) timers.shift()();
+assert.match(bubble.textContent, /recent papers/);
 for (const [width, height] of [[320, 568], [360, 640], [375, 812], [390, 844], [414, 896], [430, 932], [568, 320], [760, 375], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1512, 982], [1867, 925], [2560, 1080], [1200, 1300]]) {
   const g = scope.facultyPortraitGeometry(width, height, 80);
   assert(g.headTop >= 80, 'Portrait head must remain below the navigation');

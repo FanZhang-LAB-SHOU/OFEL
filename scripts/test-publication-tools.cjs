@@ -74,6 +74,29 @@ query('基于不同参数先验假设');assert.equal(visible().length,1);assert.
 query('自愿限制区');assert.equal(visible().length,1);assert.equal(visible()[0].dataset.lab,'false');
 assert.match(fs.readFileSync(path.join(root,'assets/all-publications.bib'),'utf8'), /author = \{\{林琴琴\}/);
 
+// Browser Back from a header collection link restores the default collection and download.
+clear();
+nodes['#publications'] = element();
+const events = {};
+Object.assign(context, {
+  page: 'publications', location: {hash: '#publications-fan-zhang'},
+  window: {addEventListener(type, fn) { events[type] = fn; }},
+  requestAnimationFrame(fn) { fn(); }
+});
+vm.runInNewContext(js.match(/function applyHash\(\) \{[\s\S]*?\napplyHash\(\);/)[0], context);
+assert.equal(context.document.body.dataset.collection, 'fan-zhang');
+context.location.hash = '';
+events.hashchange();
+assert.equal(context.document.body.dataset.collection, 'lab');
+assert.ok(nodes['#publication-citations'].href.endsWith('lab-publications.bib'));
+assert.equal(visible().length, 6);
+assert.ok(visible().every(p => p.dataset.lab === 'true'));
+context.location.hash = '#publications-all';
+events.hashchange();
+context.location.hash = '#top';
+events.hashchange();
+assert.equal(context.document.body.dataset.collection, 'all', 'Back to top should leave the selected collection intact');
+
 async function clipboardTest(clipboard) {
   const button=element(),text={...element(),value:'Wang, R. (2026). Example. https://doi.org/test'},manual=element(),status=element();
   const tools={querySelector(s){return ({'.citation-text':text,'.citation-manual':manual,'.citation-status':status})[s];}};

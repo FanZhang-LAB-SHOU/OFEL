@@ -22,7 +22,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 ### 站点地图与链接分享预览
 
-每次构建自动生成 `/OFEL/sitemap.xml`，列出 45 个现有正式页面的 HTTPS 规范目录地址，新增成员和新闻后自动扩充；旧 HTML 跳转页、404、查询参数和锚点不进入地图。未确认的更新时间不写入 `lastmod`。页面 head 也包含地图地址，可将完整站点地图 URL 提交到搜索引擎站长工具。`robots.txt` 需要由域名根目录的站点统一维护。
+每次构建自动生成 `/OFEL/sitemap.xml`，列出所有正式页面的 HTTPS 规范目录地址，新增成员和新闻后自动扩充；旧 HTML 跳转页、404、查询参数和锚点不进入地图。未确认的更新时间不写入 `lastmod`。页面 head 也包含地图地址，可将完整站点地图 URL 提交到搜索引擎站长工具。`robots.txt` 需要由域名根目录的站点统一维护。
 
 `scripts/page_metadata.py` 统一生成 Open Graph 和 Twitter 标题、摘要、图片及图片说明。新闻使用各自的 `image`；成员主页使用 `photo`，无照片时使用实验室横幅；Fan Zhang 的个人页使用 `assets/people/fan-zhang.jpg`；首页保留 `assets/social-card.png`。新闻以 `article` 标记，成员以 `profile` 标记。预览信息直接写入 HTML，抓取时无需执行 JavaScript。
 
@@ -62,11 +62,14 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 ### 访问统计（Info → More）
 
-More 页面（`/more/`，模板 `templates/more.html`，交互代码 `assets/scripts/more.js` 与 `more-model.js`）显示的数字全部来自 **不蒜子（Busuanzi）**：国内服务，中国大陆访客也能被统计，无需注册。不蒜子脚本写在 `templates/head.html`，所有正式页面都会计入。
+More 页面（`/more/`）使用 **不蒜子（Busuanzi）** 的累计浏览量（PV）和访客数（UV）。顶部和两张累计卡片显示这两个指标，14 天柱状图、Today 和 Past 7 days 只统计浏览量。两次累计 UV 之差不能代表一天的独立访客数。
 
-- 顶部滚动数字、All visits、Visitors：页面加载时不蒜子填入隐藏的 `busuanzi_value_site_pv`、`busuanzi_value_site_uv`，脚本读取后显示；约 10 秒内无响应时显示短横线，不用其他来源顶替。
-- 每日柱状图、Today、Past 7 days：不蒜子只提供累计总数，所以由 GitHub Actions 工作流 `.github/workflows/visit-snapshot.yml` 每天北京时间 00:00（UTC 16:00）运行 `scripts/snapshot-busuanzi.py`，把当时的总数按北京日期追加到 `assets/stats/busuanzi-daily.json`。某天的访问量 = 次日 00:00 记录 − 当天 00:00 记录；Today = 实时总数 − 今天 00:00 记录；Past 7 days 从 6 天前（或开始记录的第一天）算起。每次读取本身会被不蒜子计为 1 次访问，文件中累计的 `reads` 会在计算时扣除。读取时使用一个不存在的路径 `/OFEL/__visit-snapshot__/` 作为来源，不会增加任何真实页面的计数。
-- 工作流用 `GITHUB_TOKEN` 提交记录，这种推送不会自动触发部署，所以它会再手动触发一次 “Deploy laboratory website”。GitHub 定时任务可能延迟数十分钟；某天没有记录时该天显示为空，不估算。也可以在 Actions 页面手动运行 “Record daily visit totals” 补当天记录（同一天只记录一次）。本地推送前先拉取，避免与机器人提交冲突。
+- `templates/head.html` 在所有正式页面加载一次计数器。`assets/scripts/more.js` 监听两个隐藏计数值。实时数据缺失或低于最近的记录时，显示带北京时间的最近记录。10 秒后结束等待提示，迟到的有效数据仍可更新。刷新按钮只重新获取站内快照文件，8 秒无响应会恢复按钮并保留已载入的记录。页面跨过北京时间零点时，重新加载快照并停用前一天的实时计数，不增加新的访问请求。
+- `.github/workflows/visit-snapshot.yml` 计划在北京时间 00:07、08:17、16:17 运行，实际执行时间可能延迟。每次从主分支读取最新记录，当天已成功则不再请求计数器。`scripts/snapshot-busuanzi.py` 在请求超时、网络中断、HTTP 408、429 或 5xx 时等待 5 秒、15 秒各重试一次。前两轮重试耗尽只发出警告，最后一轮或手动运行仍失败会报错。异常格式、计数倒退等问题直接报错，不覆盖历史记录。
+- `assets/stats/busuanzi-daily.json` 的 `date` 是收到有效响应时的北京日期，`at` 是 UTC 时间。采集使用独立路径 `/OFEL/__visit-snapshot__/`。累计 PV 和 UV 按原采集约定扣除成功快照次数 `reads`。超时请求是否已被服务端计数无法确认，不额外推算。如果快照文件不可用，页面会注明实时数字可能包含采集请求。
+- `assets/scripts/more-model.js` 用相邻日期的有效读数之差计算每日浏览量。Today 从当天采样算起，Past 7 days 从六天前的采样算起（刚启用时从第一条记录算起）。缺少必需的起点或终点就显示短横线，不把跨天总量归给某一天。采样间隔可能长于或短于 24 小时。
+- 机器人提交不触发普通推送部署，因此新增记录后工作流会调用 “Deploy laboratory website”，触发失败时最多再试两次。若记录已提交但部署失败，重新运行部署即可。补采当天可手动运行 “Record daily visit totals”。不要用当前累计值补写过去的日期。
+- 修改后运行 `python3 scripts/test-snapshot-busuanzi.py`、`node scripts/test-more.cjs` 和 `node scripts/test-more-ui.cjs`。测试均使用模拟请求，不产生额外访问。
 
 **GoatCounter** 的统计脚本仍自托管在 `assets/vendor/goatcounter-count.js`（ISC 许可，保留文件头），只用于登录 <https://fanzlabshou.goatcounter.com/> 查看海外访客的来源、国家、设备等明细，页面上不再显示它的数字；中国大陆的访问它可能统计不全。更新时重新下载 `https://gc.zgo.at/count.js` 覆盖。
 
@@ -164,6 +167,8 @@ OFEL/
 ├── research/                  Research Themes 与 Collaborators
 ├── publications/index.html    论文与筛选
 ├── contact/index.html         联系与加入
+├── more/index.html            访问统计与世界时钟
+├── demos/world-weather/       地图、天气与嵌入页
 ├── members/                   成员、校友与个人主页
 ├── news/                      新闻列表与文章
 ├── resources/                 参考资料与软件
@@ -195,6 +200,8 @@ OFEL/
 5. 推送到 `main`；GitHub Actions 将再次构建、检查并部署。
 
 部署状态见 [Deploy laboratory website](https://github.com/FanZhang-LAB-SHOU/OFEL/actions/workflows/pages.yml)。
+
+发布前运行 `python3 scripts/check-site.py --stage _site`，将验证过的页面、旧网址跳转、静态资源和运行时所需的下载文件复制到新目录。目标目录必须尚不存在。用 `python3 scripts/check-site.py _site` 可独立复查发布包。新增仅由 JavaScript 或 CSS 动态引用的本地文件时，请在 HTML 中提供资源地址或在检查脚本中显式列出，并加入相应测试。部署包不再包含构建脚本、维护文档和未引用的图片。共享样式和脚本使用各自的内容哈希，修改一项不会刷新其他文件的缓存。
 
 工作流将构建检查和发布分为两个任务。所有仓库副本都会构建网站并运行完整检查；只有正式仓库 `FanZhang-LAB-SHOU/OFEL` 会上传发布文件并部署到 GitHub Pages。个人账号下的 fork 无需启用 Pages，部署任务会显示为 skipped，构建检查仍正常执行。
 

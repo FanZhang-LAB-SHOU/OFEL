@@ -25,13 +25,16 @@
   </main>
   <script>
     const routes = {{legacy_routes}};
-    const path = decodeURIComponent(location.pathname);
-    const route = Object.keys(routes).sort((a, b) => b.length - a.length).find(key => path.endsWith('/' + key));
-    const home = path.includes('/OFEL/') ? path.slice(0, path.indexOf('/OFEL/') + 6) : '/';
+    const home = location.pathname.startsWith('/OFEL/') ? '/OFEL/' : '/';
+    let route;
+    try {
+      route = decodeURIComponent(location.pathname.slice(home.length));
+    } catch {
+      // Malformed URL. Leave the visitor a usable homepage link.
+    }
     document.getElementById('destination').href = home;
-    if (route !== undefined) {
-      const base = path.slice(0, -route.length);
-      const target = new URL(base + routes[route], location.origin);
+    if (Object.prototype.hasOwnProperty.call(routes, route)) {
+      const target = new URL(home + routes[route], location.origin);
       target.search = location.search;
       target.hash = location.hash;
       document.getElementById('destination').href = target.href;

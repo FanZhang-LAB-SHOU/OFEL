@@ -1,6 +1,5 @@
 """Build member cards, alumni tiles and one profile page per person from assets/people.json."""
 
-import hashlib
 import html
 import importlib.util
 import json
@@ -10,7 +9,6 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / 'templates'
-BASE = 'https://fanzhang-lab-shou.github.io/OFEL/'
 RESERVED = {'index', 'research', 'fan-zhang', 'members', 'alumni', 'publications', 'blog', 'contact'}
 data = json.loads((ROOT / 'assets/people.json').read_text())
 groups = data['groups']
@@ -31,7 +29,7 @@ for cohort in alumni:
 import sys  # noqa: E402
 sys.path.insert(0, str(ROOT / 'scripts'))
 from icons import expand, icon  # noqa: E402
-from site_paths import clean_url, output_path, rebase_links, write_page  # noqa: E402
+from site_paths import BASE, clean_url, output_path, rebase_links, write_page  # noqa: E402
 from responsive_images import responsive_images, manifest as image_manifest  # noqa: E402
 from page_metadata import render_head  # noqa: E402
 
@@ -66,12 +64,6 @@ def esc(value):
 def chinese_name(person):
     return (f'<span class="person-name-zh" lang="zh-CN">{esc(person["name_zh"])}</span>'
             if person.get('name_zh') else '')
-
-
-def asset_version():
-    """Short content hash of the stylesheet and script, appended to their URLs to bust browser caches."""
-    digest = hashlib.sha256((ROOT / 'styles.css').read_bytes() + (ROOT / 'script.js').read_bytes())
-    return digest.hexdigest()[:10]
 
 
 def slugify(name):
@@ -530,7 +522,7 @@ for n, person in enumerate(people):
     )
     title = f'{person["name"]} | OFEL'
     description = f'{person["name"]}, {person["role"]} at the Oceanic Fisheries Ecosystem Laboratory, Shanghai Ocean University.'
-    head = render_head(title, description, BASE + clean_url('members/' + person['slug'] + '.html'), asset_version(),
+    head = render_head(title, description, BASE + clean_url('members/' + person['slug'] + '.html'),
                        image=person.get('photo'), image_alt=person.get('photo_alt') or (person['name'] + ' profile photo' if person.get('photo') else None), kind='profile')
     write_page(f'members/{person["slug"]}.html',
         head + f'<body id="top" data-page="profile" data-nav-section="people"{ " data-member-hero" if has_intro else ""}>\n'

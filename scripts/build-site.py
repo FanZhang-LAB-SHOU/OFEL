@@ -13,10 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from icons import expand, icon  # noqa: E402
 from species import italicize  # noqa: E402
-from site_paths import PAGE_PATHS, clean_url, legacy_routes, write_legacy_redirects, write_page  # noqa: E402
-from page_metadata import render_head, write_sitemap  # noqa: E402
+from site_paths import BASE, PAGE_PATHS, clean_url, legacy_routes, write_legacy_redirects, write_page  # noqa: E402
+from page_metadata import asset_version, render_head, write_sitemap  # noqa: E402
 TEMPLATES = ROOT / 'templates'
-BASE = 'https://fanzhang-lab-shou.github.io/OFEL/'
 PAGES = {
     'index': ('OFEL | Oceanic Fisheries Ecosystem Laboratory', 'Research on fish populations, fisheries data and marine life at Shanghai Ocean University.', 'home'),
     'research': ('Research Themes | OFEL', 'Population dynamics and stock assessment, AI and fishing-vessel behavior, and fish biology and DNA research.', 'research'),
@@ -35,12 +34,6 @@ PAGES = {
 
 def esc(value):
     return html.escape(value, quote=True)
-
-
-def asset_version():
-    """Short content hash of the stylesheet and script, appended to their URLs to bust browser caches."""
-    digest = hashlib.sha256((ROOT / 'styles.css').read_bytes() + (ROOT / 'script.js').read_bytes())
-    return digest.hexdigest()[:10]
 
 
 def direction_card(item):
@@ -88,15 +81,14 @@ def reel_cards(copy):
         f'aria-label="Explore {esc(item["title"])}"><img class="home-research-image" src="{esc(item["image"])}" alt="{"" if copy else esc(item["alt"])}" '
         f'width="1536" height="1024" sizes="(max-width: 700px) max(calc(125vw - 80px), 540px), (max-width: 1292px) max(60vw, 540px), 775px" {lazy}>'
         f'<div class="reel-card-copy"><span>{esc(item["label"])}</span><h3>{esc(item["title"])}</h3></div></a>'
-        for n, item in enumerate(directions)
+        for item in directions
     )
 
 
 carousel = ('          <div class="reel-marquee">\n'
             f'            <div class="reel-group">{reel_cards(False)}</div>\n'
-            + ''.join(f'            <div class="reel-group reel-copy" aria-hidden="true" inert>{reel_cards(True)}</div>\n'
-                      for _ in range(1))
-            + '          </div>')
+            f'            <div class="reel-group reel-copy" aria-hidden="true">{reel_cards(True)}</div>\n'
+            '          </div>')
 blog = json.loads((ROOT / 'assets/blog.json').read_text())
 posts = sorted(blog['posts'], key=lambda p: p['date'], reverse=True)
 news_categories = blog['categories']
@@ -313,12 +305,8 @@ def build_embedded_weather():
     return digest.hexdigest()[:10]
 
 
-stats_pages = ([{'path': '/OFEL/' + clean_url(PAGE_PATHS[name]), 'title': 'Home' if name == 'index' else title.split(' | ')[0]}
-                for name, (title, _, _) in PAGES.items()]
-               + [{'path': '/OFEL/' + clean_url(post_url(post)), 'title': post['title']} for post in posts])
 tokens = {
     '{{world_weather_version}}': build_embedded_weather(),
-    '{{stats_pages}}': esc(json.dumps(stats_pages, ensure_ascii=False)),
     '{{faculty_selected_papers}}': '\n'.join(faculty_papers),
     '{{news_filters}}': news_filters,
     '{{news_count}}': str(len(posts)),
@@ -333,13 +321,13 @@ tokens = {
 header = expand((TEMPLATES / 'header.html').read_text())
 footer = expand((TEMPLATES / 'footer.html').read_text())
 for name, (title, description, nav) in PAGES.items():
-    head = render_head(title, description, BASE + clean_url(PAGE_PATHS[name]), asset_version(),
+    head = render_head(title, description, BASE + clean_url(PAGE_PATHS[name]),
                        **({'image':'assets/people/fan-zhang.jpg','image_alt':'Fan Zhang at an outdoor venue','kind':'profile'}
                           if name=='fan-zhang' else {}))
     if name == 'more':
         extras = []
         for asset in ('assets/styles/more.css', 'assets/scripts/more-model.js', 'assets/scripts/more.js'):
-            version = hashlib.sha256((ROOT / asset).read_bytes()).hexdigest()[:10]
+            version = asset_version(asset)
             extras.append(f'  <link rel="stylesheet" href="{asset}?v={version}">' if asset.endswith('.css')
                           else f'  <script src="{asset}?v={version}" defer></script>')
         head = head.replace('</head>', '\n'.join(extras) + '\n</head>')
@@ -354,7 +342,7 @@ for name, (title, description, nav) in PAGES.items():
 
 for post in posts:
     head = render_head(post['title'] + ' | OFEL News', post.get('summary', post['title']),
-                       BASE + clean_url(post_url(post)), asset_version(), image=post.get('image'),
+                       BASE + clean_url(post_url(post)), image=post.get('image'),
                        image_alt=post.get('image_alt') or ('Cover image for ' + post['title']), kind='article')
     write_page(post_url(post),
         head + '<body id="top" data-page="news-post" data-nav-section="news">\n'

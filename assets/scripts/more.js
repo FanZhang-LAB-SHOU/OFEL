@@ -21,8 +21,17 @@
       else requestAnimationFrame(()=>requestAnimationFrame(()=>{strip.style.transition=`transform ${1250+index*85}ms cubic-bezier(.18,.76,.23,1)`;strip.style.transform=`translateY(-${(10+value)*1.15}em)`;}));
     });
   }
-  function updateClock(){root.querySelector('[data-observatory-clock]').textContent=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date());}
-  updateClock();setInterval(updateClock,1000);
+  const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  let shownDay=M.beijingDate(Date.now());
+  function updateClock(){
+    const now=Date.now(),day=M.beijingDate(now);
+    root.querySelector('[data-observatory-clock]').textContent=clock.format(now);
+    if(day===shownDay)return;
+    shownDay=day;
+    liveTimedOut=true;
+    render();
+    if(!refresh.disabled)loadStore(true);
+  }
   const frame=root.querySelector('[data-world-frame]');
   window.addEventListener('message',event=>{const height=M.frameHeight(event,location.origin,frame.contentWindow);if(height!==null)frame.style.height=`${height}px`;});
   const requestHeight=()=>frame.contentWindow.postMessage({type:'ofel-world-request-height'},location.origin);
@@ -37,6 +46,7 @@
   const hideTip=()=>{tooltip.hidden=true;};
   const label=day=>new Date(day+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
   function renderDaily(stats) {
+    hideTip();
     const chart=root.querySelector('[data-stats-daily]'),table=root.querySelector('[data-stats-daily-table]');chart.replaceChildren();table.replaceChildren();
     const max=Math.max(1,...stats.values.filter(value=>value!==null)),step=10**Math.floor(Math.log10(max)),top=Math.ceil(max/step)*step;
     const cols=document.createElement('div');cols.className='pulse-cols';
@@ -45,7 +55,7 @@
     }
     stats.values.forEach((value,index)=>{
       const day=stats.days[index],col=document.createElement('button');col.type='button';col.className='pulse-col'+(value===null?' is-missing':'');
-      const description=value===null?(stats.tracking&&day>=stats.tracking?'Not recorded yet':'Before tracking began'):`${fmt(value)} visit${value===1?'':'s'}${index===13?' so far today':''}`;
+      const description=value===null?(stats.tracking&&day<stats.tracking?'Before tracking began':'No reading available'):`${fmt(value)} visit${value===1?'':'s'}${index===13?' so far today':''}`;
       col.setAttribute('aria-label',`${label(day)}: ${description}`);
       const bar=document.createElement('span');bar.className='pulse-bar';bar.style.height=value===null?'3px':`${value/top*100}%`;col.append(bar);
       const show=()=>showTip(col,description,label(day));
@@ -58,28 +68,75 @@
   const worldPV=root.querySelector('[data-worldwide-total]'),worldUV=root.querySelector('[data-worldwide-visitors]');
   const source=root.querySelector('[data-stats-source]').href;
   const status=root.querySelector('[data-stats-status]'),refresh=root.querySelector('[data-refresh-stats]');
-  let live=null,store=null,storeFailed=false;
+  const stamp=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function recordedAt(snapshot) {
+    const ms=Date.parse(snapshot.at);
+    return (Number.isFinite(ms)?stamp.format(ms):snapshot.date)+' Beijing time';
+  }
+  let store=null,storeFailed=false,liveTimedOut=false;
   function render() {
-    const stats=M.series(store,live);
-    root.querySelector('[data-stat="week"]').textContent=fmt(stats.week);root.querySelector('[data-stat="today"]').textContent=fmt(stats.todayVisits);
+    if(!store&&!storeFailed)return; // Wait for the number of snapshot reads before showing totals.
+    const now=Date.now(),day=M.beijingDate(now);
+    const live=readPV(day),visitors=readUV(day);
+    const stats=M.series(store,live,now,visitors);
+    const {pv,uv,latest}=stats,when=latest?recordedAt(latest):null;
+    animateTotal(pv.value);
+    root.querySelector('[data-stat="visitors"]').textContent=fmt(uv.value);
+    root.querySelector('[data-stat="week"]').textContent=fmt(stats.week);
+    root.querySelector('[data-stat="today"]').textContent=fmt(stats.todayVisits);
+    root.querySelector('[data-visit-source]').textContent=pv.current?'Live · worldwide':when?'As of '+when:'No reading';
+    root.querySelector('[data-visitor-source]').textContent=uv.current?'Live · worldwide':when?'As of '+when:'No reading';
     renderDaily(stats);
-    status.textContent=storeFailed?'Daily figures are temporarily unavailable. Live totals, world clocks and weather still work.'
-      :!stats.tracking?'Daily figures begin with the first nightly snapshot at 00:00 Beijing time.'
-      :`Daily figures from snapshots taken at 00:00 Beijing time since ${label(stats.tracking)}.${live===null?' Waiting for the live total…':''}`;
+
+    const summary=pv.current?'Live visits from around the world.'
+      :when?'Recorded visits as of '+when+'.'
+      :liveTimedOut?'Visit count unavailable.':'Waiting for the live count…';
+    root.querySelector('[data-counter-state]').textContent=summary;
+    const notes=[];
+    if(storeFailed)notes.push(latest?'Refresh failed. Showing the last loaded snapshot.':'Daily snapshots are temporarily unavailable.');
+    if(latest){
+      notes.push('Latest snapshot taken '+when+'.');
+      if(latest.date!==stats.today)notes.push('Today’s snapshot has not arrived yet.');
+      if(stats.days.some((day,i)=>day>=stats.tracking&&day<latest.date&&stats.values[i]===null)){
+        notes.push('Gaps mark missing or inconsistent readings.');
+      }
+    }else if(!storeFailed)notes.push('Daily figures begin with the first snapshot.');
+    if((live!==null&&!pv.current)||(visitors!==null&&!uv.current))notes.push('Older live counts were ignored.');
+    if(live===null||visitors===null){
+      notes.push(liveTimedOut?'Some live counts are unavailable.':'Waiting for live counts…');
+    }
+    if(storeFailed&&!latest&&(pv.current||uv.current))notes.push('Live counts include automated snapshot requests.');
+    status.textContent=notes.join(' ');
   }
   async function loadStore(force=false) {
     refresh.disabled=true;root.querySelector('[data-pulse-panels]').setAttribute('aria-busy','true');
-    try{const response=await fetch(force?`${source}?t=${Date.now()}`:source,{cache:force?'no-store':'default'});if(!response.ok)throw Error('Snapshots unavailable');store=await response.json();storeFailed=false;}
-    catch{storeFailed=true;}
-    finally{refresh.disabled=false;root.querySelector('[data-pulse-panels]').setAttribute('aria-busy','false');}
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    try{
+      const response=await fetch(force?`${source}?t=${Date.now()}`:source,{cache:force?'no-store':'no-cache',signal:controller.signal});
+      if(!response.ok)throw Error('Snapshots unavailable');
+      const data=await response.json();
+      if(!Array.isArray(data?.snapshots)||(data.snapshots.length&&!M.snapshots(data).length))throw Error('Invalid snapshots');
+      store=data;storeFailed=false;
+    }catch{storeFailed=true;}
+    finally{
+      clearTimeout(timeout);
+      refresh.disabled=false;root.querySelector('[data-pulse-panels]').setAttribute('aria-busy','false');
+    }
     render();
   }
-  let tries=0;
-  (function pollLive(){
-    const pv=M.parseLive(worldPV?.textContent);
-    if(pv!==null){live=pv;animateTotal(pv);root.querySelector('[data-stat="visitors"]').textContent=fmt(M.parseLive(worldUV?.textContent));root.querySelector('[data-counter-state]').textContent='Visits from around the world, including mainland China.';render();return;}
-    if(++tries<=20)setTimeout(pollLive,500);
-    else{animateTotal(null);root.querySelector('[data-counter-state]').textContent='The counter is taking a moment. You’re always welcome here.';}
-  })();
+  // The single site-wide script may fill the two counters separately, even after timeout.
+  // Re-read its output without issuing another request that would count as a visit.
+  function observeCount(node){
+    let received=shownDay;
+    const observer=new MutationObserver(()=>{received=M.beijingDate(Date.now());render();});
+    observer.observe(node,{childList:true,characterData:true,subtree:true});
+    return day=>day===received?M.parseLive(node.textContent):null;
+  }
+  const readPV=observeCount(worldPV),readUV=observeCount(worldUV);
+  setTimeout(()=>{
+    liveTimedOut=true;
+    if(M.parseLive(worldPV.textContent)===null||M.parseLive(worldUV.textContent)===null)render();
+  },10000);
   refresh.addEventListener('click',()=>loadStore(true));loadStore();
+  updateClock();setInterval(updateClock,1000);
 })();

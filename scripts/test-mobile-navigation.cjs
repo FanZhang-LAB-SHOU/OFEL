@@ -4,7 +4,42 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const script = fs.readFileSync(path.join(__dirname, '../script.js'), 'utf8');
+const routingCode = script.slice(0, script.indexOf('const menuButton ='))
+  + script.match(/function applyHash\(\) \{[\s\S]*?\napplyHash\(\);/)[0];
+function homeRoutes(hash) {
+  const location = new URL('https://example.org/OFEL/?from=lab&name=A%26B' + hash);
+  const redirects = [];
+  location.replace = href => redirects.push(new URL(href, location.href).href);
+  const events = {};
+  vm.runInNewContext(routingCode, {
+    URL, location, document: {body: {dataset: {page: 'index'}}}, publications: null,
+    window: {addEventListener(type, fn) { events[type] = fn; }}, updateNavigation() {}
+  });
+  return {redirects, change(value) { location.hash = value; events.hashchange(); }};
+}
+assert.deepEqual(homeRoutes('#research').redirects, ['https://example.org/OFEL/research/themes/?from=lab&name=A%26B']);
+const home = homeRoutes('#research-preview');
+assert.deepEqual(home.redirects, [], 'The homepage research preview is a local anchor');
+home.change('#join-us');
+assert.deepEqual(home.redirects, ['https://example.org/OFEL/contact/?from=lab&name=A%26B#join-us']);
+for (const hash of ['#publications-all', '#publications-lab', '#publications-fan-zhang']) {
+  assert.deepEqual(homeRoutes(hash).redirects, ['https://example.org/OFEL/publications/?from=lab&name=A%26B' + hash]);
+}
 const navigationCode = script.slice(script.indexOf('const menuButton ='), script.indexOf('\nfunction initNewsFilters'));
+const fallback = fs.readFileSync(path.join(__dirname, '../404.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+function fallbackRoute(pathname) {
+  const location = new URL('https://example.org' + pathname + '?from=lab#papers');
+  const elements = {message: {}, destination: {}}, redirects = [];
+  location.replace = href => redirects.push(href);
+  vm.runInNewContext(fallback, {URL, location, document: {getElementById: id => elements[id]}});
+  return {redirects, href: elements.destination.href};
+}
+assert.deepEqual(fallbackRoute('/OFEL/fan%2Dzhang.html').redirects,
+  ['https://example.org/OFEL/members/fan-zhang/?from=lab#papers']);
+assert.deepEqual(fallbackRoute('/research.html').redirects, ['https://example.org/research/themes/?from=lab#papers']);
+for (const unknown of ['missing/contact.html', '%broken', 'constructor']) {
+  assert.deepEqual(fallbackRoute('/OFEL/' + unknown), {redirects: [], href: '/OFEL/'});
+}
 function fixture(width = 390) {
   const listeners = {}, mediaListeners = {}, bodyClasses = new Set(), navClasses = new Set();
   const control = () => ({attrs: {}, events: {}, focused: false,

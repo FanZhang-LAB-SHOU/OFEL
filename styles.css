@@ -503,10 +503,14 @@ body { font-size: 18px; }
 @media (max-width: 900px) { .header-brands img { width: 42px; height: 42px; } }
 @media (max-width: 700px) { .header-brands img { width: 38px; height: 38px; } }
 /* Our research: a continuously scrolling strip; hover or keyboard focus stops it. */
-.research-track { overflow: hidden; scroll-snap-type: none; padding: 0 0 7px; }
+.research-track { overflow: hidden; overflow: clip; scroll-snap-type: none; padding: 0 0 7px; }
 .reel-marquee { display: flex; width: max-content; animation: reel-scroll var(--reel-duration, 80s) linear infinite; }
 .reel-group { display: flex; gap: 25px; padding-right: 25px; }
 .research-track:hover .reel-marquee, .research-track:focus-within .reel-marquee { animation-play-state: paused; }
+/* Keep keyboard focus on the actual links even near the end of a loop. */
+.research-track:has(.reel-card:focus-visible) { overflow-x: auto; }
+.research-track:has(.reel-card:focus-visible) .reel-marquee { animation: none; }
+.research-track:has(.reel-card:focus-visible) .reel-copy { display: none; }
 @keyframes reel-scroll { to { transform: translateX(-50%); } }
 @media (max-width: 700px) {
   .research-track { padding-inline: 0; }

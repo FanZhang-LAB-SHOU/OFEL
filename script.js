@@ -7,13 +7,9 @@ const legacyRoutes = {
   '#research': 'research/themes/', '#people': 'members/fan-zhang/', '#principal-investigator': 'members/fan-zhang/',
   '#current-members': 'members/', '#alumni': 'members/alumni/', '#publications': 'publications/',
   '#publications-lab': 'publications/#publications-lab', '#publications-fan-zhang': 'publications/#publications-fan-zhang',
+  '#publications-all': 'publications/#publications-all',
   '#contact': 'contact/', '#join-us': 'contact/#join-us'
 };
-if (page === 'index' && legacyRoutes[location.hash]) {
-  const target = new URL(legacyRoutes[location.hash], location.href);
-  target.search = location.search;
-  location.replace(target.href);
-}
 
 const menuButton = document.querySelector('.menu-toggle');
 const navigation = document.querySelector('#main-nav');
@@ -241,11 +237,18 @@ function initCitationCopy() {
 }
 initCitationCopy();
 function applyHash() {
-  if (page === 'index' && legacyRoutes[location.hash]) { location.replace(legacyRoutes[location.hash]); return; }
+  if (page === 'index' && legacyRoutes[location.hash]) {
+    const target = new URL(legacyRoutes[location.hash], location.href);
+    target.search = location.search;
+    location.replace(target.href);
+    return;
+  }
   const hashes = { '#publications-lab': 'lab', '#publications-fan-zhang': 'fan-zhang', '#publications-all': 'all' };
   if (publications && hashes[location.hash]) {
     publications.select(hashes[location.hash], true);
     requestAnimationFrame(() => document.querySelector('#publications').scrollIntoView({ block: 'start' }));
+  } else if (publications && !location.hash && document.body.dataset.collection !== 'lab') {
+    publications.select('lab', true);
   }
   updateNavigation();
 }
@@ -601,14 +604,14 @@ function initFacultyHero() {
     bubbleBox.style.left = `${left}px`; bubbleBox.style.top = `${top}px`;
   }
   layout(); addEventListener('resize', layout);
-  new ResizeObserver(layout).observe(bubbleBox);
+  if ('ResizeObserver' in window) new ResizeObserver(layout).observe(bubbleBox);
   const header = document.querySelector('.site-header');
   const past = () => header.classList.toggle('is-past', hero.getBoundingClientRect().bottom <= header.offsetHeight + 1);
   addEventListener('scroll', past, { passive: true }); past();
   // Speech bubble: a short introduction; each topic gets a one-line reply.
   const bubble = hero.querySelector('[data-fz-bubble]');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const INTRO = 'Hi, I’m Fan Zhang.';
+  const INTRO = bubble.textContent;
   const REPLY = { research: 'My work: population dynamics, stock assessment and fisheries management.',
                   publications: 'Here are a few of my recent papers.',
                   education: 'I did my PhD in Integrative Biology at the University of Guelph.',
@@ -624,7 +627,6 @@ function initFacultyHero() {
     const step = () => { if (id !== typing) return; bubble.textContent = text.slice(0, ++i); layout(); if (i < text.length) setTimeout(step, 24); };
     step();
   }
-  setTimeout(() => say(INTRO), still ? 0 : 900);
   // Cards are built from the sections further down, so there is one source of truth.
   const q = s => document.querySelector(s);
   const clone = s => { const el = q(s); return el ? el.cloneNode(true) : null; };
