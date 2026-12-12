@@ -20,14 +20,14 @@ class Element {
 const flush=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
 // Busuanzi snapshots in Beijing time; the last one is "today" in the fixed clock below.
 const STORE={snapshots:[{date:'2026-10-22',site_pv:100,site_uv:40,reads:1},{date:'2026-10-23',site_pv:131,site_uv:50,reads:2},{date:'2026-10-24',site_pv:150,site_uv:58,reads:3,at:'2026-10-23T19:48:00Z'}]};
-function boot({offline=false,reduced=false,world=null,store=STORE,hanging=false}={}){
+function boot({offline=false,reduced=false,world=null,store=STORE,hanging=false,blocked=false}={}){
  let now=Date.UTC(2026,9,24,4);
  class FixedDate extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
  const nodes=new Map(),get=selector=>{if(!nodes.has(selector))nodes.set(selector,new Element());return nodes.get(selector);},root=new Element();
  // Busuanzi fills these hidden spans site-wide; the snapshot file gives the daily figures.
  if(world){get('[data-worldwide-total]').textContent=world.pv;get('[data-worldwide-visitors]').textContent=world.uv;}
  get('[data-stats-source]').href='https://fanzhang-lab-shou.github.io/OFEL/assets/stats/busuanzi-daily.json';
- root.querySelector=get;root.dataset={};
+ root.querySelector=selector=>blocked&&selector.startsWith('[data-worldwide-')?null:get(selector);root.dataset={};
  get('.pulse-tooltip').querySelector=selector=>get('tooltip '+selector);
  get('[data-world-frame]').contentWindow={postMessage(){}};
  const events={},requests=[],window={matchMedia:()=>({matches:reduced}),addEventListener:(name,fn)=>events[name]=fn};
@@ -40,12 +40,8 @@ function boot({offline=false,reduced=false,world=null,store=STORE,hanging=false}
  const timers=new Map();
  const schedule=(fn,delay)=>{timers.set(fn,delay);return fn;};
  const advance=ms=>{for(const [fn,delay] of timers)if(delay<=ms){timers.delete(fn);fn();}};
- class MutationObserver {
-   constructor(fn){this.fn=fn;}
-   observe(node){node.changed=this.fn;}
- }
- const update=(name,value)=>{const node=get('[data-worldwide-'+name+']');node.textContent=value;node.changed();};
- const context=vm.createContext({document:{querySelector:()=>root,createElement:()=>new Element()},window,location:{origin},Intl,Date:FixedDate,URL,URLSearchParams,AbortController,MutationObserver,setTimeout:schedule,clearTimeout:fn=>timers.delete(fn),setInterval(fn){events.tick=fn;},requestAnimationFrame:fn=>fn(),fetch:fetcher});
+ const update=(name,value)=>{get('[data-worldwide-'+name+']').textContent=value;events.tick();};
+ const context=vm.createContext({document:{querySelector:()=>root,createElement:()=>new Element()},window,location:{origin},Intl,Date:FixedDate,URL,URLSearchParams,AbortController,setTimeout:schedule,clearTimeout:fn=>timers.delete(fn),setInterval(fn){events.tick=fn;},requestAnimationFrame:fn=>fn(),fetch:fetcher});
  vm.runInContext(fs.readFileSync('assets/scripts/more-model.js','utf8'),context);vm.runInContext(fs.readFileSync('assets/scripts/more.js','utf8'),context);
  return {get,root,requests,events,origin,advance,update,tick:ms=>{now=ms;events.tick();},disconnect:()=>{offline=true;}};
 }
@@ -84,6 +80,10 @@ function boot({offline=false,reduced=false,world=null,store=STORE,hanging=false}
  assert.equal(pending.requests.length,1,'midnight never overlaps an existing snapshot request');
  const offline=boot({offline:true,world:{pv:'160',uv:'61'}});await flush();assert.equal(offline.get('[data-stat="total"]').textContent,'160','live totals survive a snapshot outage');assert.match(offline.get('[data-stats-status]').textContent,/temporarily unavailable/);assert.equal(offline.get('[data-stats-daily-table]').children[0].children[1].textContent,'—');assert.equal(offline.requests.length,1);
  const silent=boot();await flush();silent.advance(10000);
+ const blocked=boot({blocked:true});await flush();blocked.advance(10000);
+ assert.equal(blocked.get('[data-stat="total"]').textContent,'147','missing tracking spans must not prevent rendering');
+ assert.match(blocked.get('[data-stats-status]').textContent,/unavailable/);
+ assert.equal(blocked.requests.length,1);
  assert.equal(silent.get('[data-stat="total"]').textContent,'147','adjusted snapshot fallback');
  assert.equal(silent.get('[data-stat="visitors"]').textContent,'55');
  assert.equal(silent.get('[data-stat="today"]').textContent,'—');

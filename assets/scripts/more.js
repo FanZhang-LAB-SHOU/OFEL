@@ -22,15 +22,23 @@
     });
   }
   const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  let shownDay=M.beijingDate(Date.now());
+  // Reuse the clock tick for delayed counters. Privacy filters can remove either
+  // span. Reading their text never makes an extra request to the counting service.
+  let shownDay=M.beijingDate(Date.now()),pvText,uvText,live=null,visitors=null;
   function updateClock(){
     const now=Date.now(),day=M.beijingDate(now);
     root.querySelector('[data-observatory-clock]').textContent=clock.format(now);
-    if(day===shownDay)return;
-    shownDay=day;
-    liveTimedOut=true;
+    const rollover=day!==shownDay,pv=worldPV?.textContent,uv=worldUV?.textContent;
+    if(!rollover&&pv===pvText&&uv===uvText)return;
+    if(rollover){
+      shownDay=day;
+      liveTimedOut=true;
+      live=visitors=null;
+    }
+    if(pv!==pvText){pvText=pv;live=M.parseLive(pv);}
+    if(uv!==uvText){uvText=uv;visitors=M.parseLive(uv);}
     render();
-    if(!refresh.disabled)loadStore(true);
+    if(rollover&&!refresh.disabled)loadStore(true);
   }
   const frame=root.querySelector('[data-world-frame]');
   window.addEventListener('message',event=>{const height=M.frameHeight(event,location.origin,frame.contentWindow);if(height!==null)frame.style.height=`${height}px`;});
@@ -76,9 +84,7 @@
   let store=null,storeFailed=false,liveTimedOut=false;
   function render() {
     if(!store&&!storeFailed)return; // Wait for the number of snapshot reads before showing totals.
-    const now=Date.now(),day=M.beijingDate(now);
-    const live=readPV(day),visitors=readUV(day);
-    const stats=M.series(store,live,now,visitors);
+    const stats=M.series(store,live,Date.now(),visitors);
     const {pv,uv,latest}=stats,when=latest?recordedAt(latest):null;
     animateTotal(pv.value);
     root.querySelector('[data-stat="visitors"]').textContent=fmt(uv.value);
@@ -124,18 +130,9 @@
     }
     render();
   }
-  // The single site-wide script may fill the two counters separately, even after timeout.
-  // Re-read its output without issuing another request that would count as a visit.
-  function observeCount(node){
-    let received=shownDay;
-    const observer=new MutationObserver(()=>{received=M.beijingDate(Date.now());render();});
-    observer.observe(node,{childList:true,characterData:true,subtree:true});
-    return day=>day===received?M.parseLive(node.textContent):null;
-  }
-  const readPV=observeCount(worldPV),readUV=observeCount(worldUV);
   setTimeout(()=>{
     liveTimedOut=true;
-    if(M.parseLive(worldPV.textContent)===null||M.parseLive(worldUV.textContent)===null)render();
+    if(live===null||visitors===null)render();
   },10000);
   refresh.addEventListener('click',()=>loadStore(true));loadStore();
   updateClock();setInterval(updateClock,1000);
